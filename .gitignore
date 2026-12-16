@@ -1,0 +1,44 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved.orig
+/Packages/
+
+# App bundle and other build output (scripts/build-app.sh)
+build/
+*.app
+*.dSYM/
+*.dSYM.zip
+
+# Xcode
+xcuserdata/
+DerivedData/
+*.xcuserstate
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# Test scans (scanimage output) in the repo root
+/test-scan*
+/*.png
+/*.jpg
+/*.jpeg
+/*.tif
+/*.tiff
+/*.pnm
+/*.pdf
