@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var model = ScanViewModel()
+    @State private var confirmLeaveMultiPage = false
+    @State private var confirmClearPages = false
 
     var body: some View {
         HSplitView {
@@ -20,6 +22,29 @@ struct ContentView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        .confirmationDialog("Discard the scanned pages?", isPresented: $confirmLeaveMultiPage) {
+            Button("Discard \(model.pages.count) Pages", role: .destructive) { model.setMultiPageMode(false) }
+        } message: {
+            Text("Leaving multi-page mode throws away pages you have not saved.")
+        }
+        .confirmationDialog("Clear all pages?", isPresented: $confirmClearPages) {
+            Button("Clear \(model.pages.count) Pages", role: .destructive) { model.discardPages() }
+        } message: {
+            Text("This removes every scanned page so you can start a new document.")
+        }
+    }
+
+    private var multiPageBinding: Binding<Bool> {
+        Binding(
+            get: { model.multiPageMode },
+            set: { on in
+                if !on && !model.pages.isEmpty {
+                    confirmLeaveMultiPage = true
+                } else {
+                    model.setMultiPageMode(on)
+                }
+            }
+        )
     }
 
     private var sidebar: some View {
@@ -58,6 +83,16 @@ struct ContentView: View {
                 }
             }
 
+            Section {
+                Toggle("Multi-page PDF", isOn: multiPageBinding)
+                    .disabled(model.isBusy)
+                if model.multiPageMode {
+                    Text("Each scan becomes a page. Swap the page on the glass, press Scan again, then save them all as one PDF.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("Save as") {
                 Picker("Format", selection: $model.format) {
                     ForEach(ExportFormat.allCases) { format in
@@ -65,6 +100,7 @@ struct ContentView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .disabled(model.multiPageMode)
                 LabeledContent("Quality") {
                     Slider(value: $model.jpegQuality, in: 0.4...1.0)
                 }
@@ -74,19 +110,87 @@ struct ContentView: View {
                 HStack {
                     Button("Preview") { Task { await model.preview() } }
                         .disabled(model.isBusy || model.selectedDevice == nil)
-                    Button("Scan") { Task { await model.scan() } }
+                    Button(model.multiPageMode ? "Scan Page \(model.pages.count + 1)" : "Scan") {
+                        Task { await model.scan() }
+                    }
                         .keyboardShortcut(.defaultAction)
                         .disabled(model.isBusy || model.selectedDevice == nil)
                 }
-                Button("Save…") { model.save() }
-                    .keyboardShortcut("s")
-                    .disabled(!model.canSave)
+                Button(model.multiPageMode ? "Save PDF (\(model.pages.count) page\(model.pages.count == 1 ? "" : "s"))…" : "Save…") {
+                    model.save()
+                }
+                .keyboardShortcut("s")
+                .disabled(!model.canSave)
+                if model.multiPageMode {
+                    Button("Clear Pages…", role: .destructive) { confirmClearPages = true }
+                        .disabled(model.pages.isEmpty || model.isBusy)
+                }
             }
         }
         .formStyle(.grouped)
     }
 
     private var previewArea: some View {
+        HStack(spacing: 0) {
+            imageArea
+            if model.multiPageMode {
+                Divider()
+                pageList
+                    .frame(width: 180)
+            }
+        }
+    }
+
+    private var pageList: some View {
+        VStack(spacing: 0) {
+            Text("Pages (\(model.pages.count))")
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+            Divider()
+            if model.pages.isEmpty {
+                Text("No pages yet.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(selection: $model.selectedPageID) {
+                    ForEach(Array(model.pages.enumerated()), id: \.element.id) { index, page in
+                        VStack(spacing: 4) {
+                            Image(nsImage: page.thumbnail)
+                                .resizable()
+                                .interpolation(.medium)
+                                .aspectRatio(contentMode: .fit)
+                                .frame(maxHeight: 160)
+                                .shadow(radius: 1)
+                            Text("Page \(index + 1)")
+                                .font(.caption)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                        .tag(page.id)
+                        .contextMenu {
+                            Button("Move Up") { model.movePage(page.id, by: -1) }
+                                .disabled(index == 0)
+                            Button("Move Down") { model.movePage(page.id, by: 1) }
+                                .disabled(index == model.pages.count - 1)
+                            Divider()
+                            Button("Delete Page", role: .destructive) { model.removePage(page.id) }
+                        }
+                    }
+                    .onMove { model.movePages(from: $0, to: $1) }
+                }
+                .onDeleteCommand { model.removeSelectedPage() }
+                Divider()
+                Text("Drag to reorder. Right-click or press Delete to remove.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(8)
+            }
+        }
+    }
+
+    private var imageArea: some View {
         VStack(spacing: 0) {
             ZStack {
                 Color(nsColor: .underPageBackgroundColor)

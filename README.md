@@ -22,6 +22,14 @@ open "build/MG2555S Scan.app"
 
 For quick testing without a bundle: `swift run`.
 
+## Multi-page PDF
+
+Turn on **Multi-page PDF** in the sidebar. Every Scan adds a page to the list on
+the right; put the next sheet on the glass and press Scan (or Return) again. Drag
+pages to reorder, right-click or press Delete to remove one, then **Save PDF**
+writes all pages into one file. Settings can change between pages; each page
+keeps its own size.
+
 ## Known guesses / limits
 
 - Color mode names (`Color`, `Gray`, `Lineart`) are the SANE pixma names; check
@@ -29,6 +37,7 @@ For quick testing without a bundle: `swift run`.
 - Resolutions are fixed to 75/150/300/600; the device may support others.
 - Always scans the full glass. No crop/area selection yet.
 - No progress bar during the scan, only a spinner.
+- Multi-page pages live in temp files and are lost if the app quits before you save.
 
 ## License
 

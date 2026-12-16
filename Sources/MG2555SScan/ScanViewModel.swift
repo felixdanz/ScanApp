@@ -2,6 +2,13 @@ import AppKit
 import Foundation
 import UniformTypeIdentifiers
 
+/// One page of a multi-page document.
+struct ScannedPage: Identifiable {
+    let id = UUID()
+    let file: ScanFile
+    let thumbnail: NSImage
+}
+
 @MainActor
 final class ScanViewModel: ObservableObject {
     // GUESS: the MG2500 series is listed in SANE as 600 dpi max. 1200 may or may not work.
@@ -21,6 +28,13 @@ final class ScanViewModel: ObservableObject {
     @Published var status = "Looking for scanners…"
     @Published var errorMessage: String?
 
+    // Multi-page mode: every full scan is added as a page; Save writes them all into one PDF.
+    @Published private(set) var multiPageMode = false
+    @Published private(set) var pages: [ScannedPage] = []
+    @Published var selectedPageID: UUID? {
+        didSet { showSelectedPage() }
+    }
+
     private var service: ScannerService?
     private var lastScanURL: URL?
     private var lastScanResolution = 300
@@ -29,7 +43,10 @@ final class ScanViewModel: ObservableObject {
         devices.first { $0.id == selectedDeviceID }
     }
 
-    var canSave: Bool { lastScanURL != nil && !imageIsPreview && !isBusy }
+    var canSave: Bool {
+        if multiPageMode { return !pages.isEmpty && !isBusy }
+        return lastScanURL != nil && !imageIsPreview && !isBusy
+    }
 
     func start() async {
         do {
@@ -85,6 +102,12 @@ final class ScanViewModel: ObservableObject {
             if isPreview {
                 try? FileManager.default.removeItem(at: url)
                 status = "Preview ready. Press Scan for the full scan."
+            } else if multiPageMode {
+                guard let thumb = Exporter.thumbnail(for: url) else { throw ExportError.unreadableImage }
+                let page = ScannedPage(file: ScanFile(url: url, resolution: resolution), thumbnail: thumb)
+                pages.append(page)
+                selectedPageID = page.id
+                status = "Page \(pages.count) added. Put the next page on the glass and press Scan."
             } else {
                 if let old = lastScanURL { try? FileManager.default.removeItem(at: old) }
                 lastScanURL = url
@@ -98,6 +121,10 @@ final class ScanViewModel: ObservableObject {
     }
 
     func save() {
+        if multiPageMode {
+            saveMultiPage()
+            return
+        }
         guard let scanURL = lastScanURL else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [format == .pdf ? UTType.pdf : UTType.jpeg]
@@ -113,10 +140,83 @@ final class ScanViewModel: ObservableObject {
         }
     }
 
-    private func defaultFileName() -> String {
+    // MARK: - Multi-page mode
+
+    func setMultiPageMode(_ on: Bool) {
+        guard on != multiPageMode else { return }
+        if !on { discardPages() }
+        multiPageMode = on
+        image = nil
+        imageIsPreview = false
+        status = on ? "Multi-page: put the first page on the glass and press Scan." : "Ready."
+    }
+
+    /// Deletes all collected pages and their temporary files.
+    func discardPages() {
+        for page in pages { try? FileManager.default.removeItem(at: page.file.url) }
+        pages = []
+        selectedPageID = nil
+        if multiPageMode {
+            image = nil
+            status = "Pages cleared. Put the first page on the glass and press Scan."
+        }
+    }
+
+    func removePage(_ id: UUID) {
+        guard let index = pages.firstIndex(where: { $0.id == id }) else { return }
+        let removed = pages.remove(at: index)
+        try? FileManager.default.removeItem(at: removed.file.url)
+        if selectedPageID == id {
+            selectedPageID = pages.isEmpty ? nil : pages[min(index, pages.count - 1)].id
+            if pages.isEmpty { image = nil }
+        }
+        status = pages.isEmpty ? "No pages yet." : "\(pages.count) page\(pages.count == 1 ? "" : "s")."
+    }
+
+    func removeSelectedPage() {
+        if let id = selectedPageID { removePage(id) }
+    }
+
+    func movePages(from offsets: IndexSet, to destination: Int) {
+        pages.move(fromOffsets: offsets, toOffset: destination)
+    }
+
+    func movePage(_ id: UUID, by delta: Int) {
+        guard let index = pages.firstIndex(where: { $0.id == id }) else { return }
+        let target = index + delta
+        guard pages.indices.contains(target) else { return }
+        pages.swapAt(index, target)
+    }
+
+    private func showSelectedPage() {
+        guard let id = selectedPageID, let page = pages.first(where: { $0.id == id }) else { return }
+        image = NSImage(contentsOf: page.file.url)
+        imageIsPreview = false
+    }
+
+    private func saveMultiPage() {
+        guard !pages.isEmpty else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType.pdf]
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = defaultFileName(ext: "pdf")
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        do {
+            try Exporter.exportPDF(pages: pages.map(\.file), jpegQuality: jpegQuality, to: destination)
+            status = "Saved \(destination.lastPathComponent) (\(pages.count) page\(pages.count == 1 ? "" : "s"))."
+        } catch {
+            show(error)
+        }
+    }
+
+    private func defaultFileName(ext: String) -> String {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return "Scan \(formatter.string(from: Date())).\(format.fileExtension)"
+        return "Scan \(formatter.string(from: Date())).\(ext)"
+    }
+
+    private func defaultFileName() -> String {
+        defaultFileName(ext: format.fileExtension)
     }
 
     private func show(_ error: Error) {
