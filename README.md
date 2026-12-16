@@ -1,10 +1,11 @@
-# MG2555S Scan
+# ScanApp
 
-A small macOS app for scanning with the Canon PIXMA MG2555S over USB.
-It runs SANE's `scanimage` tool under the hood.
+A small macOS app for scanning with any scanner that SANE supports.
+It runs SANE's `scanimage` tool under the hood. Tested with a Canon PIXMA
+MG2555S over USB, a model Canon no longer ships macOS scan software for.
 
-Features (v0.1): pick scanner, resolution (75 to 600 dpi) and color mode,
-low-res preview, full scan, save as PDF or JPEG.
+Features (v0.1): pick scanner, resolution and color mode (read from the
+scanner), low-res preview, full scan, save as PDF or JPEG.
 
 ## Requirements
 
@@ -17,7 +18,7 @@ low-res preview, full scan, save as PDF or JPEG.
 
 ```sh
 ./scripts/build-app.sh
-open "build/MG2555S Scan.app"
+open "build/ScanApp.app"
 ```
 
 For quick testing without a bundle: `swift run`.
@@ -32,9 +33,9 @@ keeps its own size.
 
 ## Known guesses / limits
 
-- Color mode names (`Color`, `Gray`, `Lineart`) are the SANE pixma names; check
-  with `scanimage -d <device> -A` if a mode fails.
-- Resolutions are fixed to 75/150/300/600; the device may support others.
+- Resolutions and color modes come from `scanimage -d <device> -A`. If that fails,
+  the app falls back to 75/150/300/600 dpi and Color/Gray/Lineart. Scanners that
+  report a dpi range get the common values inside that range.
 - Always scans the full glass. No crop/area selection yet.
 - No progress bar during the scan, only a spinner.
 - Multi-page pages live in temp files and are lost if the app quits before you save.

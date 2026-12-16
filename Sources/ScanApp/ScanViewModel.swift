@@ -11,14 +11,18 @@ struct ScannedPage: Identifiable {
 
 @MainActor
 final class ScanViewModel: ObservableObject {
-    // GUESS: the MG2500 series is listed in SANE as 600 dpi max. 1200 may or may not work.
-    static let resolutions = [75, 150, 300, 600]
-    static let previewResolution = 75
+    private static let lastDeviceKey = "lastDeviceID"
 
     @Published var devices: [ScannerDevice] = []
-    @Published var selectedDeviceID: String?
+    @Published var selectedDeviceID: String? {
+        didSet {
+            if let selectedDeviceID { UserDefaults.standard.set(selectedDeviceID, forKey: Self.lastDeviceKey) }
+        }
+    }
+    /// What the selected scanner supports; drives the resolution and color pickers.
+    @Published private(set) var capabilities = ScannerCapabilities.fallback
     @Published var resolution = 300
-    @Published var mode: ColorMode = .color
+    @Published var mode = "Color"
     @Published var format: ExportFormat = .pdf
     @Published var jpegQuality = 0.85
 
@@ -38,6 +42,12 @@ final class ScanViewModel: ObservableObject {
     private var service: ScannerService?
     private var lastScanURL: URL?
     private var lastScanResolution = 300
+    private var capabilitiesDeviceID: String?
+
+    /// Lowest supported resolution at or above 75 dpi, for quick previews.
+    private var previewResolution: Int {
+        capabilities.resolutions.first { $0 >= 75 } ?? capabilities.resolutions.first ?? 75
+    }
 
     var selectedDevice: ScannerDevice? {
         devices.first { $0.id == selectedDeviceID }
@@ -66,9 +76,10 @@ final class ScanViewModel: ObservableObject {
         do {
             let found = try await service.listDevices()
             devices = found
-            // Prefer a Canon PIXMA if there are several devices.
+            // Keep the current choice, else the scanner used last time, else the first one.
             if selectedDevice == nil {
-                selectedDeviceID = (found.first { $0.description.localizedCaseInsensitiveContains("pixma") } ?? found.first)?.id
+                let last = UserDefaults.standard.string(forKey: Self.lastDeviceKey)
+                selectedDeviceID = (found.first { $0.id == last } ?? found.first)?.id
             }
             status = found.isEmpty ? "No scanner found." : "Ready."
             if found.isEmpty { show(ScannerError.noDevices) }
@@ -78,8 +89,28 @@ final class ScanViewModel: ObservableObject {
         }
     }
 
+    /// Reads the selected scanner's resolutions and modes, once per device.
+    func loadCapabilities() async {
+        guard let service, let device = selectedDevice, device.id != capabilitiesDeviceID, !isBusy else { return }
+        isBusy = true
+        status = "Reading scanner options…"
+        defer { isBusy = false }
+        let caps = await service.capabilities(of: device)
+        guard selectedDeviceID == device.id else { return } // selection changed meanwhile
+        capabilities = caps
+        capabilitiesDeviceID = device.id
+        if !caps.resolutions.contains(resolution) {
+            // Closest supported value to 300 dpi.
+            resolution = caps.resolutions.min { abs($0 - 300) < abs($1 - 300) } ?? resolution
+        }
+        if !caps.modes.contains(mode) {
+            mode = caps.modes.first { ScannerCapabilities.label(forMode: $0) == "Color" } ?? caps.modes.first ?? mode
+        }
+        status = "Ready."
+    }
+
     func preview() async {
-        await performScan(resolution: Self.previewResolution, isPreview: true)
+        await performScan(resolution: previewResolution, isPreview: true)
     }
 
     func scan() async {

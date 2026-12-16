@@ -14,6 +14,7 @@ struct ContentView: View {
         }
         .frame(minWidth: 720, minHeight: 520)
         .task { await model.start() }
+        .task(id: model.selectedDeviceID) { await model.loadCapabilities() }
         .alert("Scanner problem", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }
@@ -60,6 +61,7 @@ struct ContentView: View {
                         }
                     }
                     .labelsHidden()
+                    .disabled(model.isBusy)
                     Button {
                         Task { await model.refreshDevices() }
                     } label: {
@@ -72,13 +74,13 @@ struct ContentView: View {
 
             Section("Scan settings") {
                 Picker("Resolution", selection: $model.resolution) {
-                    ForEach(ScanViewModel.resolutions, id: \.self) { dpi in
+                    ForEach(model.capabilities.resolutions, id: \.self) { dpi in
                         Text("\(dpi) dpi").tag(dpi)
                     }
                 }
                 Picker("Color", selection: $model.mode) {
-                    ForEach(ColorMode.allCases) { mode in
-                        Text(mode.label).tag(mode)
+                    ForEach(model.capabilities.modes, id: \.self) { mode in
+                        Text(ScannerCapabilities.label(forMode: mode)).tag(mode)
                     }
                 }
             }

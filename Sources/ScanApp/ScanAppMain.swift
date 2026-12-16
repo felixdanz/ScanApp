@@ -2,11 +2,11 @@ import AppKit
 import SwiftUI
 
 @main
-struct MG2555SScanApp: App {
+struct ScanAppMain: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        Window("MG2555S Scan", id: "main") {
+        Window("ScanApp", id: "main") {
             ContentView()
         }
         .windowResizability(.contentMinSize)

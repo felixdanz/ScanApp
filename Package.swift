@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "MG2555SScan",
+    name: "ScanApp",
     platforms: [.macOS(.v14)],
     targets: [
         .executableTarget(
-            name: "MG2555SScan",
-            path: "Sources/MG2555SScan"
+            name: "ScanApp",
+            path: "Sources/ScanApp"
         )
     ]
 )
