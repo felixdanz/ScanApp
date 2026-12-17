@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// One page of a multi-page document.
 struct ScannedPage: Identifiable {
     let id = UUID()
-    let file: ScanFile
+    var file: ScanFile
     let thumbnail: NSImage
 }
 
@@ -27,6 +27,13 @@ final class ScanViewModel: ObservableObject {
     @Published var jpegQuality = 0.85
 
     @Published var image: NSImage?
+    /// Size of the shown scan in points (1/72 inch), so the selection can be placed on it.
+    @Published private(set) var pageSize: CGSize = .zero
+    /// The area to save. Kept in page points, so a selection drawn on the preview
+    /// carries over to the next scan. In multi-page mode each page keeps its own.
+    @Published var selection: CropSelection? {
+        didSet { storeSelectionOnSelectedPage() }
+    }
     @Published var imageIsPreview = false
     @Published var isBusy = false
     @Published var status = "Looking for scanners…"
@@ -128,14 +135,16 @@ final class ScanViewModel: ObservableObject {
         do {
             let url = try await service.scan(device: device, settings: ScanSettings(resolution: resolution, mode: mode))
             guard let img = NSImage(contentsOf: url) else { throw ExportError.unreadableImage }
-            image = img
+            display(img, resolution: resolution)
             imageIsPreview = isPreview
             if isPreview {
                 try? FileManager.default.removeItem(at: url)
-                status = "Preview ready. Press Scan for the full scan."
+                status = selection == nil
+                    ? "Preview ready. Drag on it to pick an area, or press Scan for the full scan."
+                    : "Preview ready. Press Scan; only the selected area will be saved."
             } else if multiPageMode {
                 guard let thumb = Exporter.thumbnail(for: url) else { throw ExportError.unreadableImage }
-                let page = ScannedPage(file: ScanFile(url: url, resolution: resolution), thumbnail: thumb)
+                let page = ScannedPage(file: ScanFile(url: url, resolution: resolution, crop: selection), thumbnail: thumb)
                 pages.append(page)
                 selectedPageID = page.id
                 status = "Page \(pages.count) added. Put the next page on the glass and press Scan."
@@ -163,9 +172,9 @@ final class ScanViewModel: ObservableObject {
         panel.nameFieldStringValue = defaultFileName()
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         do {
-            try Exporter.export(scan: scanURL, resolution: lastScanResolution, format: format,
-                                jpegQuality: jpegQuality, to: destination)
-            status = "Saved \(destination.lastPathComponent)."
+            let file = ScanFile(url: scanURL, resolution: lastScanResolution, crop: selection)
+            try Exporter.export(file, format: format, jpegQuality: jpegQuality, to: destination)
+            status = "Saved \(destination.lastPathComponent)\(selection == nil ? "" : " (selected area)")."
         } catch {
             show(error)
         }
@@ -198,7 +207,7 @@ final class ScanViewModel: ObservableObject {
             try? FileManager.default.removeItem(at: url)
             return nil
         }
-        return ScannedPage(file: ScanFile(url: url, resolution: lastScanResolution), thumbnail: thumb)
+        return ScannedPage(file: ScanFile(url: url, resolution: lastScanResolution, crop: selection), thumbnail: thumb)
     }
 
     /// Deletes all collected pages and their temporary files.
@@ -240,8 +249,44 @@ final class ScanViewModel: ObservableObject {
 
     private func showSelectedPage() {
         guard let id = selectedPageID, let page = pages.first(where: { $0.id == id }) else { return }
-        image = NSImage(contentsOf: page.file.url)
+        if let img = NSImage(contentsOf: page.file.url) {
+            display(img, resolution: page.file.resolution)
+        } else {
+            image = nil
+        }
         imageIsPreview = false
+        selection = page.file.crop
+    }
+
+    /// Keeps the selected page's crop in step with what the user draws.
+    /// A selection drawn on a preview is meant for the next scan, not the selected page.
+    private func storeSelectionOnSelectedPage() {
+        guard multiPageMode, !imageIsPreview, let id = selectedPageID,
+              let index = pages.firstIndex(where: { $0.id == id }),
+              pages[index].file.crop != selection else { return }
+        pages[index].file.crop = selection
+    }
+
+    // MARK: - Selection
+
+    func clearSelection() {
+        selection = nil
+    }
+
+    func straightenSelection() {
+        selection?.angle = 0
+    }
+
+    /// Shows a scan and works out its paper size from its pixel size and resolution.
+    private func display(_ img: NSImage, resolution: Int) {
+        image = img
+        let pixels = img.representations.first.map { CGSize(width: $0.pixelsWide, height: $0.pixelsHigh) }
+        if let pixels, pixels.width > 0, pixels.height > 0, resolution > 0 {
+            pageSize = CGSize(width: pixels.width * 72 / CGFloat(resolution),
+                              height: pixels.height * 72 / CGFloat(resolution))
+        } else {
+            pageSize = img.size
+        }
     }
 
     private func saveMultiPage() {

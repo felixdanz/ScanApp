@@ -95,6 +95,28 @@ struct ContentView: View {
                 }
             }
 
+            Section("Area to save") {
+                if let selection = model.selection {
+                    LabeledContent("Size", value: Self.sizeText(selection.size))
+                    LabeledContent("Rotation", value: Self.angleText(selection.angle))
+                    HStack {
+                        Button("Straighten") { model.straightenSelection() }
+                            .disabled(selection.angle == 0)
+                        Button("Whole Page") { model.clearSelection() }
+                            .keyboardShortcut(.cancelAction)
+                    }
+                    Text("Drag inside to move, the dots to resize, the knob on top to rotate (Shift for 15° steps).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(model.multiPageMode
+                         ? "Whole page. Drag on the scan to save only part of it. Each page keeps its own area."
+                         : "Whole page. Drag on the scan or preview to save only part of it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("Save as") {
                 Picker("Format", selection: $model.format) {
                     ForEach(ExportFormat.allCases) { format in
@@ -141,6 +163,23 @@ struct ContentView: View {
                     .frame(width: 180)
             }
         }
+    }
+
+    /// The largest rectangle with the page's proportions that fits in `bounds`, centered.
+    private static func fittedRect(for size: CGSize, in bounds: CGRect) -> CGRect {
+        guard size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return .zero }
+        let scale = min(bounds.width / size.width, bounds.height / size.height)
+        let width = size.width * scale, height = size.height * scale
+        return CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2, width: width, height: height)
+    }
+
+    private static func sizeText(_ size: CGSize) -> String {
+        let mm = { (points: CGFloat) in Int((points / 72 * 25.4).rounded()) }
+        return "\(mm(size.width)) × \(mm(size.height)) mm"
+    }
+
+    private static func angleText(_ radians: Double) -> String {
+        String(format: "%.1f°", radians * 180 / .pi)
     }
 
     private var pageList: some View {
@@ -197,12 +236,21 @@ struct ContentView: View {
             ZStack {
                 Color(nsColor: .underPageBackgroundColor)
                 if let image = model.image {
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .shadow(radius: 4)
-                        .padding(20)
+                    GeometryReader { geo in
+                        let pageSize = model.pageSize == .zero ? image.size : model.pageSize
+                        let frame = Self.fittedRect(for: pageSize, in: CGRect(origin: .zero, size: geo.size).insetBy(dx: 20, dy: 20))
+                        ZStack(alignment: .topLeading) {
+                            Image(nsImage: image)
+                                .resizable()
+                                .interpolation(.high)
+                                .frame(width: frame.width, height: frame.height)
+                                .shadow(radius: 4)
+                                .offset(x: frame.minX, y: frame.minY)
+                            SelectionOverlay(selection: $model.selection, pageSize: pageSize, imageFrame: frame)
+                                .allowsHitTesting(!model.isBusy)
+                        }
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                    }
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "doc.viewfinder")
