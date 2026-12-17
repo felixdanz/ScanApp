@@ -177,9 +177,28 @@ final class ScanViewModel: ObservableObject {
         guard on != multiPageMode else { return }
         if !on { discardPages() }
         multiPageMode = on
+        if on, let carried = carryOverCurrentScan() {
+            pages = [carried]
+            selectedPageID = carried.id
+            status = "Page 1 added from your last scan. Put the next page on the glass and press Scan."
+            return
+        }
         image = nil
         imageIsPreview = false
         status = on ? "Multi-page: put the first page on the glass and press Scan." : "Ready."
+    }
+
+    /// When entering multi-page mode, turns the single scan on screen into page 1.
+    /// The page takes over the scan's temporary file. A scan hidden behind a newer
+    /// preview is not carried over; its file is deleted so it can't be saved later by mistake.
+    private func carryOverCurrentScan() -> ScannedPage? {
+        guard let url = lastScanURL else { return nil }
+        lastScanURL = nil
+        guard !imageIsPreview, image != nil, let thumb = Exporter.thumbnail(for: url) else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        return ScannedPage(file: ScanFile(url: url, resolution: lastScanResolution), thumbnail: thumb)
     }
 
     /// Deletes all collected pages and their temporary files.
