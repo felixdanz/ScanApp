@@ -3,6 +3,44 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+fail() {
+    echo "Error: $1" >&2
+    exit 1
+}
+
+# --- Check prerequisites -------------------------------------------------
+
+# Homebrew (may be installed but not on PATH in a non-login shell).
+if ! command -v brew >/dev/null 2>&1; then
+    for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+        if [ -x "$b" ]; then
+            eval "$("$b" shellenv)"
+            break
+        fi
+    done
+fi
+command -v brew >/dev/null 2>&1 || fail "Homebrew is not installed.
+Install it from https://brew.sh and run this script again."
+
+# Xcode Command Line Tools (or full Xcode) for the Swift compiler.
+if ! xcode-select -p >/dev/null 2>&1 || ! command -v swift >/dev/null 2>&1; then
+    fail "The Xcode Command Line Tools are not installed.
+Run: xcode-select --install
+then run this script again."
+fi
+
+# --- Install dependencies from the Brewfile (sane-backends) --------------
+
+if brew bundle check --file=Brewfile >/dev/null 2>&1; then
+    echo "Dependencies from Brewfile are already installed."
+else
+    echo "Installing dependencies from Brewfile..."
+    brew bundle install --file=Brewfile || fail "brew bundle failed, see the output above."
+fi
+
+# --- Build ---------------------------------------------------------------
+
 swift build -c release
 
 APP="build/ScanApp.app"

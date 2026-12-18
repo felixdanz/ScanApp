@@ -10,18 +10,26 @@ scanner), low-res preview, full scan, save as PDF or JPEG.
 ## Requirements
 
 - macOS 14 or newer (built for Tahoe 26)
+- [Homebrew](https://brew.sh)
 - Xcode or the Xcode Command Line Tools (`xcode-select --install`)
-- SANE from Homebrew: `brew install sane-backends`
-- The scanner must show up in `scanimage -L` first
+
+The build script installs SANE (`sane-backends`) for you from the
+[Brewfile](Brewfile).
 
 ## Build and run
 
 ```sh
+git clone <this repo> && cd ScanApp
 ./scripts/build-app.sh
 open "build/ScanApp.app"
 ```
 
-For quick testing without a bundle: `swift run`.
+`build-app.sh` checks that Homebrew and the Command Line Tools are present and
+stops with a hint if one is missing. It then runs `brew bundle` to install
+anything from the Brewfile that is missing, builds the app and ad-hoc signs it
+into `build/ScanApp.app`. Drag it to /Applications if you like.
+
+For quick testing without a bundle: `swift run` (needs `brew bundle` once first).
 
 ## Multi-page PDF
 
