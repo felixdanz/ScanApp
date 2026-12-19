@@ -97,6 +97,11 @@ was on screen.
 - No progress bar during the scan, only a spinner.
 - Multi-page pages live in temp files and are lost if the app quits before you save.
 
+## About this project
+
+This is my first project in Swift. 
+I built it using Anthropic's Claude as a coding assistant and reviewer.
+
 ## License
 
 GPL-3.0. See [LICENSE](LICENSE). You may use, change, share and even sell this app,
